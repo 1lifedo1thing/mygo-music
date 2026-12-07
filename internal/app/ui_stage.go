@@ -151,7 +151,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				playing bool
 				hidden  bool
 				lead    time.Duration
-				pos     time.Duration
+				seek    int
 				tick    int
 			}
 			ui.Watch(func() schedState {
@@ -164,7 +164,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 					playing: a.ps.playing.Get(),
 					hidden:  q.quiet.Get() && dimHidden.Get(),
 					lead:    lead,
-					pos:     a.ps.pos.Get(),
+					seek:    a.ps.seekRev.Get(),
 					tick:    tick.Get(),
 				}
 			}, func(st, _ schedState) {
@@ -176,7 +176,12 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				cur := lyrics.Index(lines, pos)
 				wait := stageNextWait(lines, cur, pos, st.lead)
 				if wait == 0 {
+					var lastTick time.Time
 					loop := ui.OnFrame(func(f ui.Frame) bool {
+						if !lastTick.IsZero() && f.Now.Sub(lastTick) < 15*time.Millisecond {
+							return true
+						}
+						lastTick = f.Now
 						p := pl.Position()
 						posSig.Set(p)
 						if !pl.Playing() {
@@ -215,22 +220,48 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				pos := posSig.Get()
 				return cur < 0 || (cur+1 < len(lines) && pos > lines[cur].End+time.Second && lines[cur+1].At-lines[cur].End > 4*time.Second)
 			})
-			type stageKey struct {
+			type stagePrevKey struct {
+				style  string
+				sparks bool
+				prev   int
+				curAt  time.Duration
+				w, h   int
+			}
+			prevKeyMemo := ui.NewMemo(func() stagePrevKey {
+				a.settingsRev.Get()
+				sz := size.Get()
+				prev := prevShown.Get()
+				var curAt time.Duration
+				if prev >= 0 {
+					if cur := curMemo.Get(); cur > 0 {
+						curAt = lines[cur].At
+					} else {
+						prev = -1
+					}
+				}
+				return stagePrevKey{
+					style:  a.settings.StageStyle,
+					sparks: a.settings.StageSparks,
+					prev:   prev,
+					curAt:  curAt,
+					w:      int(sz.Width),
+					h:      int(sz.Height),
+				}
+			})
+			type stageCurKey struct {
 				style  string
 				sparks bool
 				cur    int
-				prev   int
 				brk    bool
 				w, h   int
 			}
-			keyMemo := ui.NewMemo(func() stageKey {
+			curKeyMemo := ui.NewMemo(func() stageCurKey {
 				a.settingsRev.Get()
 				sz := size.Get()
-				return stageKey{
+				return stageCurKey{
 					style:  a.settings.StageStyle,
 					sparks: a.settings.StageSparks,
 					cur:    curMemo.Get(),
-					prev:   prevShown.Get(),
 					brk:    inBreak.Get(),
 					w:      int(sz.Width),
 					h:      int(sz.Height),
@@ -240,17 +271,23 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 			quietUnder(ui.Box().Key("sung").Lang(lang).Style(
 				style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 			).PassThrough(true), q.dim).Children(func() {
-				ui.DynamicOn(keyMemo.Get, func(k stageKey) {
+				// The line before goes as the new one comes, mounted separately
+				// so its exit does not rebuild the active line.
+				ui.DynamicOn(prevKeyMemo.Get, func(k stagePrevKey) {
+					if k.prev < 0 {
+						return
+					}
 					w, h := float32(k.w), float32(k.h)
 					f := min(64, max(36, w*0.045))
-					// The line before goes as the new one comes.
-					if k.prev >= 0 && k.cur > 0 {
-						at := lines[k.cur].At
-						a.stageLine(k.prev, &lines[k.prev], posSig.Get, f, w, h, func() float32 {
-							gone := float32((posSig.Get() - at).Seconds()) / 0.4
-							return 1 - easeOutCubic(gone)
-						}, accent)
-					}
+					at := k.curAt
+					a.stageLine(k.prev, &lines[k.prev], posSig.Get, f, w, h, func() float32 {
+						gone := float32((posSig.Get() - at).Seconds()) / 0.4
+						return 1 - easeOutCubic(gone)
+					}, accent)
+				})
+				ui.DynamicOn(curKeyMemo.Get, func(k stageCurKey) {
+					w, h := float32(k.w), float32(k.h)
+					f := min(64, max(36, w*0.045))
 					switch {
 					case k.cur < 0:
 						a.interlude(posSig.Get, 0, lines[0].At)
@@ -416,7 +453,7 @@ func (a *app) stageWord(key any, word lyrics.Word, s wordShape, posFn func() tim
 			style.Blur(func() float32 {
 				b := vis.Get().blur
 				if b > 0.3 {
-					return b
+					return float32(math.Round(float64(b)*2) / 2)
 				}
 				return 0
 			}),

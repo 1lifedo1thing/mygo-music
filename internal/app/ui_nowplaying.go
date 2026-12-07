@@ -121,6 +121,9 @@ func (a *app) nowPlayingLayer(npOpen *ui.Memo[bool]) {
 	ui.Watch(visible.Get, func(vis, _ bool) {
 		if !vis {
 			a.queueAt, a.wallState.track = -1, ""
+			a.backdropCache.canvas = nil
+			a.backdropCache.before = nil
+			a.backdropCache.art = nil
 		}
 	})
 
@@ -957,7 +960,7 @@ func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, adjust func(lines []
 	type snap struct {
 		n       int
 		playing bool
-		pos     time.Duration
+		seek    int
 		tick    int
 	}
 	ui.Watch(func() snap {
@@ -965,7 +968,7 @@ func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, adjust func(lines []
 		return snap{
 			n:       len(lines),
 			playing: a.ps.playing.Get(),
-			pos:     a.ps.pos.Get(),
+			seek:    a.ps.seekRev.Get(),
 			tick:    tick.Get(),
 		}
 	}, func(st, _ snap) {
@@ -982,6 +985,26 @@ func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, adjust func(lines []
 		}
 	})
 	return cur
+}
+
+// wordNextWait returns how long until a word in words changes brightness:
+// 50ms while a word is actively lighting up, the wait until the next word
+// starts, or -1 once all words have finished lighting.
+func wordNextWait(words []lyrics.Word, pos time.Duration) time.Duration {
+	next := time.Duration(-1)
+	for _, w := range words {
+		end := max(w.End, w.Start+50*time.Millisecond)
+		if pos >= w.Start && pos < end {
+			return 50 * time.Millisecond
+		}
+		if pos < w.Start {
+			d := w.Start - pos
+			if next < 0 || d < next {
+				next = d
+			}
+		}
+	}
+	return next
 }
 
 func (a *app) lyricsPane(tr *music.Track) {
@@ -1181,36 +1204,43 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 								// The line sung lights up word by word as it is sung.
 								wpos := ui.NewSignal(pl.Position()).OwnedWrite()
 								wtick := ui.NewSignal(0).OwnedWrite()
-								ui.Watch(func() struct {
+								type wordWatch struct {
 									playing bool
-									pos     time.Duration
+									quiet   bool
+									seek    int
 									tick    int
-								} {
-									return struct {
-										playing bool
-										pos     time.Duration
-										tick    int
-									}{a.ps.playing.Get(), a.ps.pos.Get(), wtick.Get()}
-								}, func(ws, _ struct {
-									playing bool
-									pos     time.Duration
-									tick    int
-								}) {
-									wpos.Set(pl.Position())
-									if ws.playing {
-										// Words brighten smoothly enough at 25 frames a second.
-										cancel := c.After(40*time.Millisecond, func() {
-											wtick.Set(wtick.Peek() + 1)
-										})
-										ui.OnCleanup(cancel)
+								}
+								ui.Watch(func() wordWatch {
+									return wordWatch{
+										playing: a.ps.playing.Get(),
+										quiet:   quietFn != nil && quietFn(),
+										seek:    a.ps.seekRev.Get(),
+										tick:    wtick.Get(),
 									}
+								}, func(ws, _ wordWatch) {
+									pos := pl.Position()
+									wpos.Set(pos)
+									if !ws.playing || ws.quiet {
+										return
+									}
+									wait := wordNextWait(l.Words, pos)
+									if wait < 0 {
+										return
+									}
+									cancel := c.After(wait+5*time.Millisecond, func() {
+										wtick.Set(wtick.Peek() + 1)
+									})
+									ui.OnCleanup(cancel)
 								})
 								ui.RichText(func() {
 									for wi, wd := range l.Words {
 										w := wd
-										ui.Text(w.Text).Key(wi).Style(style.TextColor(func() style.Color {
+										step := ui.NewMemo(func() int {
 											lit := clamp01(float32((wpos.Get() - w.Start).Seconds() / max(0.05, (w.End-w.Start).Seconds())))
-											return white.Alpha(0.38 + 0.62*lit)
+											return int(lit*20 + 0.5)
+										})
+										ui.Text(w.Text).Key(wi).Style(style.TextColor(func() style.Color {
+											return white.Alpha(0.38 + 0.62*float32(step.Get())/20)
 										}))
 									}
 								}).Key("words").Lang(lang).Style(style.FontSize(st.size), style.FontWeight(style.Weight(st.weight)), style.LineHeight(st.lineHeight), style.LetterSpacing(-0.4))

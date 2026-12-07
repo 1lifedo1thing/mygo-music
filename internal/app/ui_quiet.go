@@ -114,7 +114,7 @@ func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) 
 		}
 		a.settingsRev.Get()
 		playing := a.ps.playing.Get()
-		a.ps.pos.Get()
+		a.ps.seekRev.Get()
 		tick.Get()
 		cm, next := a.quietComment(tr, lines, loaded, pl.Position())
 		return snap{cm: cm, next: next, playing: playing}

@@ -35,6 +35,7 @@ func (p *Player) SetLyrics(lines []lyrics.Line) {
 func (p *Player) Hold(pos time.Duration) {
 	p.pending = pos
 	p.playing = true
+	p.posGen++
 	p.stateChanged()
 }
 

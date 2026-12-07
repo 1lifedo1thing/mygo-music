@@ -80,7 +80,7 @@ var black = mygostyle.RGB(0, 0, 0)
 // the song pauses.
 func (a *app) turntable(artFn func() *artwork, sizeFn func() float32, tintFn func() mygostyle.Color) {
 	pl := a.pl
-	parts := retroBitmaps()
+	parts := vinylBitmaps()
 	arm := ui.AnimateTo(func() float32 {
 		if a.ps.playing.Get() {
 			return 1
@@ -98,10 +98,14 @@ func (a *app) turntable(artFn func() *artwork, sizeFn func() float32, tintFn fun
 		artFn()
 		tintFn()
 		a.ps.playing.Get()
-		a.ps.pos.Get()
+		a.ps.seekRev.Get()
 		arm.Get()
 		deck.Repaint()
 	})
+	var (
+		labelSize  float32
+		drawLabels func(p *ui.Painter, r ui.Rect)
+	)
 	deck.Draw(func(p *ui.Painter, r ui.Rect) {
 		bmp := bitmap(ui.Untrack(artFn))
 		tint := ui.Untrack(tintFn)
@@ -173,14 +177,20 @@ func (a *app) turntable(artFn func() *artwork, sizeFn func() float32, tintFn fun
 		drawArm(parts.arm, 0, 0)
 
 		// What the buttons say, and the light of the speed playing.
-		// Printed in the middle of (x, y).
-		say := func(text string, x, y, sz float32, color mygostyle.Color) {
-			lay := p.ShapeText(text, mygostyle.Of(mygostyle.FontSize(sz), mygostyle.FontWeight(700), mygostyle.LetterSpacing(sz*0.08)), 0)
-			p.Text(lay, x-lay.Width/2, y-lay.Height/2, color)
+		// Cached per deck size so spinning frames don't re-shape static text.
+		if s != labelSize || drawLabels == nil {
+			labelSize = s
+			startLay := p.ShapeText("START", mygostyle.Of(mygostyle.FontSize(0.016*s), mygostyle.FontWeight(700), mygostyle.LetterSpacing(0.016*s*0.08)), 0)
+			r33Lay := p.ShapeText("33", mygostyle.Of(mygostyle.FontSize(0.015*s), mygostyle.FontWeight(700), mygostyle.LetterSpacing(0.015*s*0.08)), 0)
+			r45Lay := p.ShapeText("45", mygostyle.Of(mygostyle.FontSize(0.015*s), mygostyle.FontWeight(700), mygostyle.LetterSpacing(0.015*s*0.08)), 0)
+			drawLabels = func(p *ui.Painter, r ui.Rect) {
+				s := r.W
+				p.Text(startLay, r.X+0.0975*s-startLay.Width/2, r.Y+0.934*s-startLay.Height/2, black.Alpha(0.55))
+				p.Text(r33Lay, r.X+0.205*s-r33Lay.Width/2, r.Y+0.937*s-r33Lay.Height/2, white.Alpha(0.75))
+				p.Text(r45Lay, r.X+0.273*s-r45Lay.Width/2, r.Y+0.937*s-r45Lay.Height/2, white.Alpha(0.45))
+			}
 		}
-		say("START", r.X+0.0975*s, r.Y+0.934*s, 0.016*s, black.Alpha(0.55))
-		say("33", r.X+0.205*s, r.Y+0.937*s, 0.015*s, white.Alpha(0.75))
-		say("45", r.X+0.273*s, r.Y+0.937*s, 0.015*s, white.Alpha(0.45))
+		drawLabels(p, r)
 		led := mygostyle.Hex("#4a1d18")
 		if pl.Playing() {
 			led = mygostyle.Hex("#ff6a4a")
@@ -196,7 +206,7 @@ func (a *app) turntable(artFn func() *artwork, sizeFn func() float32, tintFn fun
 // label, the cover printed beside the window where its reels turn, the
 // tape wound off the left one onto the right one as the song goes.
 func (a *app) cassette(tr *music.Track, artFn func() *artwork, sizeFn func() float32, tintFn func() mygostyle.Color) {
-	parts := retroBitmaps()
+	parts := cassetteBitmaps()
 	pen := mygostyle.Hex("#1d2a6b")
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
 		shell := ui.Box().Key("cassette").Style(
@@ -209,7 +219,7 @@ func (a *app) cassette(tr *music.Track, artFn func() *artwork, sizeFn func() flo
 			artFn()
 			tintFn()
 			a.ps.playing.Get()
-			a.ps.pos.Get()
+			a.ps.seekRev.Get()
 			shell.Repaint()
 		})
 		shell.Draw(func(p *ui.Painter, r ui.Rect) {

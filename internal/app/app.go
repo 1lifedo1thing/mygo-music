@@ -41,6 +41,7 @@ type playerState struct {
 	stream    *ui.Signal[*music.Stream]
 	lyricsRev *ui.Signal[int]
 	queueRev  *ui.Signal[int]
+	seekRev   *ui.Signal[int]
 	pos       *ui.Signal[time.Duration]
 	dur       *ui.Signal[time.Duration]
 	rev       *ui.Signal[int]
@@ -54,6 +55,7 @@ type playerState struct {
 	lastQueuePtr     *music.Track
 	lastOrderPtr     *int
 	lastShuffle      bool
+	lastSeekRev      int
 }
 
 func newPlayerState() playerState {
@@ -71,6 +73,7 @@ func newPlayerState() playerState {
 		stream:    ui.NewSignal[*music.Stream](nil),
 		lyricsRev: ui.NewSignal(0),
 		queueRev:  ui.NewSignal(0),
+		seekRev:   ui.NewSignal(0),
 		pos:       ui.NewSignal(time.Duration(0)),
 		dur:       ui.NewSignal(time.Duration(0)),
 		rev:       ui.NewSignal(0),
@@ -84,7 +87,10 @@ func (a *app) syncPlayer() {
 		return
 	}
 	ps := &a.ps
-	ps.track.Set(pl.Current())
+	prevTrack := ps.track.Peek()
+	prevPos := ps.pos.Peek()
+	tr := pl.Current()
+	ps.track.Set(tr)
 	ps.playing.Set(pl.Playing())
 	ps.loading.Set(pl.Loading())
 	ps.ready.Set(pl.Ready())
@@ -93,8 +99,14 @@ func (a *app) syncPlayer() {
 	ps.repeat.Set(pl.Repeat())
 	ps.radio.Set(pl.Radio())
 	ps.stream.Set(pl.Stream())
-	ps.pos.Set(pl.Position())
+	pos := pl.Position()
+	ps.pos.Set(pos)
 	ps.dur.Set(pl.Duration())
+	seekGen := pl.SeekRev()
+	if pos != prevPos || seekGen != ps.lastSeekRev || !sameTrack(prevTrack, tr) {
+		ps.lastSeekRev = seekGen
+		bump(ps.seekRev)
+	}
 
 	lines, loaded := pl.Lyrics()
 	var lptr *lyrics.Line
@@ -493,6 +505,12 @@ func (a *app) closeSources() {
 
 // Run runs the app until it quits.
 func Run() error {
+	// Keep Go's heap soft-capped so peak RSS (including GPU textures, audio
+	// buffers, and plugin runtimes) stays stable around ~200 MB unless the user
+	// configured GOMEMLIMIT themselves.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(160 << 20)
+	}
 	// Opening the app again shows the running one's window: Linux and
 	// Windows would start another, with a second tray icon. Asked before
 	// anything else, so the second one touches no data on its way out.
@@ -506,8 +524,11 @@ func Run() error {
 		a.settings.applyAppearance()
 		i18n.SetLanguage(i18n.Resolve(a.settings.Language, systemLanguages()))
 		a.npPane.Set(a.lyricsPaneChosen())
-		if a.settings.PlayerStyle != "" {
-			go retroBitmaps() // rendered before Now Playing first shows them
+		switch a.settings.PlayerStyle {
+		case "vinyl":
+			go vinylBitmaps() // rendered before Now Playing first shows it
+		case "cassette":
+			go cassetteBitmaps()
 		}
 		a.makeSources()
 		// Before the window: on Windows it lays out its content as it is

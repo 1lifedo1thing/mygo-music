@@ -512,7 +512,12 @@ func (a *app) settingsSections(p palette) []settingsSection {
 			}, func(i int) {
 				s.PlayerStyle = playerStyles[i].id
 				a.changed()
-				go retroBitmaps() // rendered before Now Playing shows them
+				switch s.PlayerStyle {
+				case "vinyl":
+					go vinylBitmaps() // rendered before Now Playing shows it
+				case "cassette":
+					go cassetteBitmaps()
+				}
 			})
 		})
 		// Only on macOS: elsewhere the icon is always in the notification

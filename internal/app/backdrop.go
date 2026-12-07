@@ -143,7 +143,7 @@ func (a *app) backdrop(artFn func() *artwork, tintFn func() style.Color) {
 		gpu := p.Accelerated()
 		div := float32(8)
 		if fog && gpu {
-			div = 2
+			div = 3
 		}
 		cw, ch := int(r.W/div)+1, int(r.H/div)+1
 		bd := &a.backdropCache
@@ -182,7 +182,7 @@ func (a *app) backdrop(artFn func() *artwork, tintFn func() style.Color) {
 				// Eased out, as it fades.
 				k = 1 - (1-k)*(1-k)*(1-k)
 				p.ImageRegion(bd.before.Bitmap(), ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(1 - k)})
-				p.AnimationFrame()
+				p.AnimationFrameRate(30)
 			} else {
 				bd.before = nil
 			}
@@ -310,7 +310,7 @@ func (a *app) backdropOver(p *ui.Painter, win, band ui.Rect, alpha func(t float3
 			before = (1 - k) * (1 - k) * (1 - k)
 		}
 	}
-	const strip = 2
+	const strip = 4
 	for y := float32(0); y < band.H; y += strip {
 		o := alpha((y + strip/2) / band.H)
 		if o <= 0.004 {

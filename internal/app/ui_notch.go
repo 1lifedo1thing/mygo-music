@@ -451,7 +451,8 @@ func (n *notch) view() {
 				}
 				ui.Show(func() bool {
 					a.settingsRev.Get()
-					return (a.settings.NotchActivity || !a.settings.Notch) && (1-openAnim.Get()) >= 0.02
+					show := (a.settings.Notch && a.settings.NotchActivity) || helloAnim.Get() > 0.02
+					return show && (1-openAnim.Get()) >= 0.02
 				}, func() {
 					n.compact(tr, openAnim)
 				})
@@ -507,7 +508,7 @@ func (n *notch) levels(tr *music.Track, w, h float32, count int) {
 		n.bars.step(p.Now(), lv, live)
 		drawBars(p, r, &n.bars, count, color, 2.5)
 		if live || n.bars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
+			p.AnimationFrameRate(24)
 		}
 	})
 }

@@ -121,7 +121,7 @@ func (a *app) scrubber(st *scrubState, track, fill style.Color, height float32, 
 			smokeFn()
 		}
 		st.v.Get()
-		a.ps.pos.Get()
+		a.ps.seekRev.Get()
 		a.ps.dur.Get()
 		a.ps.playing.Get()
 		a.ps.loading.Get()
@@ -199,7 +199,7 @@ func (a *app) scrubber(st *scrubState, track, fill style.Color, height float32, 
 // wisp is follows from the time alone, so nothing is kept between frames.
 const (
 	smokeLife  = 1.4 // seconds
-	smokeWisps = 36  // alive at once, at most
+	smokeWisps = 24  // alive at once, at most
 )
 
 // drawSmoke draws the smoke of a playhead at (x, y) at now, thicker as
@@ -225,6 +225,9 @@ func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color s
 		wy := y - age*(12+18*r(2)) + float32(math.Sin(float64(age)*(2.5+2*float64(r(3)))+float64(r(4))*2*math.Pi))*6*f
 		size := 3 + f*(12+10*r(4))
 		alpha := 0.5 * float32(math.Pow(float64(1-f), 1.4)) * shown * (0.75 + 0.5*loud)
+		if alpha < 0.01 {
+			continue
+		}
 		p.Shadow(ui.Rect{X: wx, Y: wy}, 0, 0, 0, size, size*0.45, color.Alpha(alpha))
 	}
 }

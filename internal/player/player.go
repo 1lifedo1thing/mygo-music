@@ -87,6 +87,7 @@ type Player struct {
 	seeking bool
 	seekTo  time.Duration
 	seekGen int
+	posGen  int // incremented on every explicit seek or position jump
 
 	// remote is set while the current track is a PlaybackRemote source's,
 	// which plays it elsewhere: see remote.go.
@@ -512,10 +513,14 @@ func (p *Player) TogglePlay() {
 // two it sends the system.
 const seekGap = 30 * time.Millisecond
 
+// SeekRev increments whenever playback position explicitly jumps (Seek/Hold).
+func (p *Player) SeekRev() int { return p.posGen }
+
 // Seek moves to t. Playing, it pauses and plays again around the jump,
 // which the audio player fades over a few milliseconds, rather than
 // cutting from one sound to the other with a click.
 func (p *Player) Seek(t time.Duration) {
+	p.posGen++
 	if p.remote != nil && p.remote.started {
 		p.remoteSeek(t)
 		return
